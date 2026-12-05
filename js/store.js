@@ -221,6 +221,27 @@
         .then(() => store.writeToFile());
     }).then(() => store.fileName);
   };
+  /** Open an existing StudyFlow JSON file and keep saving to it. */
+  store.openDataFile = function () {
+    if (!window.showOpenFilePicker) return Promise.reject(new Error('This browser cannot open a data file — use “Import backup” instead.'));
+    return window.showOpenFilePicker({
+      multiple: false,
+      types: [{ description: 'StudyFlow data', accept: { 'application/json': ['.json'] } }]
+    }).then(function (handles) {
+      const handle = handles[0];
+      return handle.getFile().then(function (f) { return f.text(); }).then(function (text) {
+        const data = JSON.parse(text);
+        store.replaceAll(data);
+        fileHandle = handle;
+        store.fileName = handle.name || 'studyflow-data.json';
+        store.fileBacked = true;
+        store.needsFilePermission = false;
+        return idbSet('datafile', handle).catch(function () { store.fileHandleRemembered = false; }).then(function () {
+          return store.writeToFile();
+        });
+      }).then(function () { return store.fileName; });
+    });
+  };
   /**
    * After a restart: adopt the saved handle when the browser still trusts it,
    * otherwise flag that one click is needed to re-connect.

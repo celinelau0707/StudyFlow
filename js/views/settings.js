@@ -63,13 +63,13 @@
     const permText = perm === 'granted' ? 'Allowed — notifications will pop up'
       : perm === 'denied' ? 'Blocked in your browser settings'
       : perm === 'unsupported' ? 'This browser does not support notifications'
-      : 'Not enabled yet';
+      : 'Not granted yet';
     const dueNow = store.dueSoon(Number(rem.hours) || 48);
     html.push('<section class="card span-2"><div class="card-title"><h3>Deadline reminders</h3>' +
       '<div class="card-actions small muted">' + U.esc(store.reminderHeadline(dueNow, Number(rem.hours) || 48)) + '</div></div>' +
       row('Remind me before deadlines', 'A notification listing what is coming up, so nothing slips.', '<label class="check"><input type="checkbox" data-act="reminder-enabled"' + (rem.enabled ? ' checked' : '') + '></label>') +
       row('How early', 'Hours before the deadline. Default 48 (two days).', '<div class="row"><input class="input" type="number" min="1" max="720" step="1" style="width:90px" data-act="reminder-hours" value="' + (Number(rem.hours) || 48) + '"><span class="small muted">hours</span></div>') +
-      row('Pop-up notifications', permText + (perm === 'granted' ? '' : '. Allow them so the system notification can appear.'), '<button class="btn btn-sm' + (perm === 'granted' ? '' : ' btn-primary') + '" data-act="notifications-on">' + (perm === 'granted' ? 'Check again' : 'Enable notifications') + '</button>') +
+      row('Pop-up notifications', permText + ' (browser state: ' + perm + ')', '<button class="btn btn-sm' + (perm === 'granted' ? '' : ' btn-primary') + '" data-act="notifications-on">' + (perm === 'granted' ? 'Check again' : 'Enable notifications') + '</button>') +
       row('Test it', 'Send a sample notification with the current permission.', '<button class="btn btn-sm" data-act="notification-test">Send test</button>') +
       '<p class="field-hint" style="margin-top:6px">Notifications appear while StudyFlow is open — it wakes every few minutes to check. ' +
       'Combine this with “Open at sign-in” below so it is running during the school day. If your browser blocks notifications on a local file, ' +
@@ -129,6 +129,10 @@
         'Keeping it in a file on disk is the reliable option.</p>');
     }
 
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      html.push('<p class="small" style="margin-bottom:10px;color:var(--ok)"><strong>Notification-ready version.</strong> StudyFlow is running from ' + U.esc(location.host) + ', so the browser can grant real Windows notifications.</p>');
+    }
+
     /* where it is kept */
     html.push(row('Storage', store.storageOk ? 'This browser (local storage) · saved ' + U.since(store.lastSavedAt) : 'Not saving', '') +
       row('Automatic snapshots', snaps.length ? snaps.length + ' kept, newest ' + U.since(snaps[snaps.length - 1].at) + ' (' + snaps[snaps.length - 1].counts.total + ' items)' : 'none yet — they appear as you work',
@@ -136,8 +140,8 @@
       row('Data file', store.fileBacked ? 'Saving to ' + U.esc(store.fileName) + (store.lastFileWrite ? ' · written ' + U.since(store.lastFileWrite) : '')
         : (store.fileSupported ? 'Not set up — your data is only in this browser' : 'This browser cannot save to a file — use Export backup'),
         store.fileBacked
-          ? '<div class="row"><button class="btn btn-sm" data-act="datafile-now">Save now</button><button class="btn btn-sm" data-act="datafile-off">Stop using the file</button></div>'
-          : (store.fileSupported ? '<button class="btn btn-sm btn-primary" data-act="datafile">Keep my data in a file…</button>' : '')));
+          ? '<div class="row"><button class="btn btn-sm" data-act="datafile-now">Save now</button><button class="btn btn-sm" data-act="datafile-open">Open another…</button><button class="btn btn-sm" data-act="datafile-off">Stop using the file</button></div>'
+          : (store.fileSupported ? '<div class="row"><button class="btn btn-sm btn-primary" data-act="datafile">Keep my data in a file…</button><button class="btn btn-sm" data-act="datafile-open">Open an existing one…</button></div>' : '')));
 
     html.push('<div class="divider"></div><div class="row-wrap">' +
       '<button class="btn btn-primary" data-act="export">' + ui.icon('download', 15) + 'Export backup (.json)</button>' +
@@ -229,6 +233,15 @@
             SB.app.render();
           });
           break;
+        case 'datafile-open':
+          store.openDataFile().then(function (name) {
+            SB.app.toast('Opened ' + name + ' — its data is loaded and will be kept up to date.');
+            SB.app.render();
+          }).catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            ui.toast(err.message || 'Could not open that data file.', { type: 'err', ms: 6000 });
+          });
+          break;
         case 'datafile-off':
           ui.confirm({ title: 'Stop using the data file?', message: 'Your data stays in this browser and the file is left on disk untouched.', confirmLabel: 'Stop using it' })
             .then(function (ok) {
@@ -261,19 +274,38 @@
         case 'notifications-on':
           SB.app.enableReminders().then(function (p) {
             if (p === 'granted') { ui.toast('Notifications enabled.'); SB.app.checkReminders(); }
-            else if (p === 'denied') ui.toast('Your browser blocked notifications. Allow them for this page in the site settings.', { type: 'err', ms: 7000 });
+            else if (p === 'denied') ui.toast('Your browser blocked notifications for this page. The in-app deadline pop-up still works.', { type: 'err', ms: 8000 });
             else if (p === 'unsupported') ui.toast('This browser cannot show system notifications — the Today alert strip will still work.', { type: 'err', ms: 7000 });
-            else ui.toast('Notification permission was not given.');
+            else ui.toast('The browser did not grant notification permission — this is common for local files. You will still get the in-app pop-up.', { ms: 8000 });
             SB.app.render();
           });
           break;
         case 'notification-test': {
+          const sendSystem = function () {
+            try {
+              new Notification('StudyFlow reminders are working', { body: 'This is how a deadline reminder will look.', tag: 'studyflow-test' });
+              ui.toast('Test notification sent.');
+              return true;
+            } catch (e) {
+              ui.toast('Could not show a system notification: ' + e.message, { type: 'err' });
+              return false;
+            }
+          };
+          const sendFallback = function (reason) {
+            const sample = store.dueSoon(Number(store.settings().reminder.hours) || 48).slice(0, 5);
+            const list = sample.length ? sample : [{ kind: 'assignment', id: 'demo', title: 'Sample: lab report', subjectId: null, label: 'due in 2 days', dueAt: Date.now() + 2 * 86400000 }];
+            SB.app.showReminderPopup(list, { test: true });
+            ui.toast(reason || 'Here is the in-app reminder pop-up.', { ms: 7000 });
+          };
           const p = SB.app.reminderPermission();
-          if (p !== 'granted') { ui.toast('Turn on notifications first.', { type: 'err' }); break; }
-          try {
-            new Notification('StudyFlow reminders are working', { body: 'This is how a deadline reminder will look.', tag: 'studyflow-test' });
-            ui.toast('Test notification sent.');
-          } catch (e) { ui.toast('Could not show a notification: ' + e.message, { type: 'err' }); }
+          if (p === 'granted') { if (!sendSystem()) sendFallback('System notification failed — here is the in-app pop-up.'); break; }
+          if (p === 'denied' || p === 'unsupported') { sendFallback(p === 'denied' ? 'Notifications are blocked for this page — this is the in-app pop-up.' : 'This browser has no system notifications — this is the in-app pop-up.'); break; }
+          /* not decided yet: ask now, from this click, then test whatever we got */
+          SB.app.enableReminders().then(function (result) {
+            if (result === 'granted') { sendSystem(); }
+            else sendFallback('The browser did not allow system notifications (common for local files) — this is the in-app pop-up.');
+            SB.app.render();
+          });
           break;
         }
         case 'reset': ui.confirm({ title: 'Erase everything?', message: 'All classes, assignments, exams, to-dos and study history on this computer will be removed. Export a backup first if you are unsure.', confirmLabel: 'Erase everything', danger: true }).then((ok) => {

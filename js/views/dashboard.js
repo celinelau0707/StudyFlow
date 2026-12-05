@@ -105,6 +105,24 @@
 
     if (!s.onboarded) html.push(onboarding());
 
+    /* first run on the notification-ready (localhost) version */
+    const hosted = location.protocol === 'http:' || location.protocol === 'https:';
+    if (hosted && store.countItems().total === 0) {
+      html.push('<div class="card" style="margin-bottom:16px;border-color:var(--accent-line)">' +
+        '<div class="card-title"><h3>Bring your data across</h3><div class="card-actions small muted">' + U.esc(location.host) + '</div></div>' +
+        '<p class="small" style="margin-bottom:8px">This is the notification-ready version. Browser data is tied to the address, so it starts empty even though the old local-file version still has your work.</p>' +
+        '<ol class="small muted" style="margin:0 0 12px 18px;padding:0">' +
+        '<li>Open <strong>Open StudyFlow (local file).bat</strong> (the old version).</li>' +
+        '<li>Go to <strong>Settings → Your data → Export backup</strong>.</li>' +
+        '<li>Come back here and press <strong>Import backup</strong>.</li>' +
+        '</ol>' +
+        '<div class="row-wrap">' +
+        '<button class="btn btn-primary btn-sm" data-act="migrate-import">' + ui.icon('upload', 14) + 'Import backup</button>' +
+        '<button class="btn btn-sm" data-act="load-sample">Load sample data</button>' +
+        '<span class="small muted">New here? Just add a class — this card disappears once you have data.</span>' +
+        '</div></div>');
+    }
+
     /* deadline reminder strip */
     const rem = s.reminder || { enabled: true, hours: 48 };
     const soon = rem.enabled ? store.dueSoon(Number(rem.hours) || 48) : [];
@@ -343,6 +361,7 @@
             SB.app.toast('Sample term loaded — explore, then clear it in Settings.');
           });
           break;
+        case 'migrate-import': importBackupFile(); break;
         case 'dismiss-onboard': store.setSetting('onboarded', true); break;
         case 'tour': tour(); break;
         case 'edit-subject': SB.views.classes.editSubject(id); break;
@@ -370,6 +389,27 @@
       out += '<option value="' + U.attr(s.id) + '"' + (s.id === selected ? ' selected' : '') + '>' + U.esc(s.name) + '</option>';
     });
     return out;
+  }
+
+  /** Pick a backup file from the dashboard and import it. */
+  function importBackupFile() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.style.display = 'none';
+    input.addEventListener('change', function () {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      U.readTextFile(f).then(function (text) {
+        store.importObject(JSON.parse(text));
+        SB.app.toast('Backup imported — your classes, work and study time are back.');
+        input.remove();
+      }).catch(function (err) {
+        SB.app.toast('Could not read that file: ' + err.message, { type: 'err', ms: 6000 });
+      });
+    });
+    document.body.appendChild(input);
+    input.click();
   }
 
   function tour() {

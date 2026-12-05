@@ -175,12 +175,14 @@
   app.updateTitle = function () {
     const base = 'StudyFlow — Classes, Assignments, Exams & Focus Timer';
     const t = store.state.timer;
+    const badge = app.reminderBadge ? '⏰ ' + app.reminderBadge + ' · ' : '';
     if (t && t.running) {
       const left = Math.max(0, (Number(t.targetMin) || 25) * 60 - ((Number(t.elapsedSec) || 0) + (t.startedAt ? (Date.now() - t.startedAt) / 1000 : 0)));
-      document.title = U.fmtClock(left) + ' · ' + (t.subjectId ? store.subjectName(t.subjectId) : 'Focus') + ' — StudyFlow';
-    } else if (document.title !== base) {
-      document.title = base;
+      document.title = badge + U.fmtClock(left) + ' · ' + (t.subjectId ? store.subjectName(t.subjectId) : 'Focus') + ' — StudyFlow';
+      return;
     }
+    const target = badge + base;
+    if (document.title !== target) document.title = target;
   };
 
   /* ---------- deadline reminders ---------- */
@@ -190,10 +192,15 @@
     const items = store.dueSoon(r.hours || 48);
     app.dueSoonItems = items;
     if (!items.length) return { shown: 0, due: 0 };
-    if (!('Notification' in window) || Notification.permission !== 'granted') return { shown: 0, due: items.length, permission: app.reminderPermission() };
     const seen = store.reminded();
     const fresh = items.filter(function (i) { return !seen[store.reminderKey(i)]; });
     if (!fresh.length) return { shown: 0, due: items.length };
+    const granted = ('Notification' in window) && Notification.permission === 'granted';
+    if (!granted) {
+      /* no system notification available — use the in-app pop-up instead */
+      const shown = app.showReminderPopup(fresh);
+      return { shown: shown ? fresh.length : 0, due: items.length, permission: app.reminderPermission(), fallback: true };
+    }
     const hours = Number(r.hours) || 48;
     const body = fresh.slice(0, 4).map(function (i) { return '• ' + i.title + ' — ' + i.label; }).join('\n') +
       (fresh.length > 4 ? '\n…and ' + (fresh.length - 4) + ' more' : '');
@@ -215,13 +222,47 @@
   };
   app.enableReminders = function () {
     if (!('Notification' in window)) return Promise.resolve('unsupported');
-    return Notification.requestPermission().then(function (p) {
+    return Promise.resolve(Notification.requestPermission()).catch(function () { return 'error'; }).then(function () {
+      /* trust what the browser actually reports, not just the promise's answer */
+      const p = app.reminderPermission();
       if (p === 'granted') {
         store.clearReminded();
         app.checkReminders();
       }
       return p;
     });
+  };
+  /** In-app pop-up used when the browser will not give us system notifications. */
+  app.showReminderPopup = function (items, opts) {
+    const isTest = !!(opts && opts.test);
+    if (!items || !items.length) return false;
+    if (document.querySelector('.overlay')) return false;   /* never interrupt another dialog */
+    const list = U.h('div', { class: 'list' });
+    items.slice(0, 8).forEach(function (i) {
+      list.appendChild(U.h('div', { class: 'row', style: { padding: '8px 0', borderBottom: '1px dashed var(--line)', gap: '10px' } }, [
+        U.h('span', { class: 'chip-dot', style: { background: store.subjectColor(i.subjectId), width: '8px', height: '8px' } }),
+        U.h('div', { style: { flex: '1', minWidth: '0' } }, [
+          U.h('div', { style: { fontWeight: '600', fontSize: '.92rem' }, text: i.title }),
+          U.h('div', { class: 'small muted', text: i.label + ' · ' + (i.kind === 'exam' ? 'exam' : i.kind === 'task' ? 'to-do' : 'work') })
+        ])
+      ]));
+    });
+    if (items.length > 8) list.appendChild(U.h('p', { class: 'small muted', text: '…and ' + (items.length - 8) + ' more' }));
+    list.appendChild(U.h('p', { class: 'field-hint', style: { marginTop: '8px' }, text: 'This is the in-app reminder. Allow browser notifications in Settings for a system pop-up even when this window is behind another one.' }));
+    const foot = U.h('div', { class: 'row', style: { width: '100%' } });
+    foot.appendChild(U.h('button', { class: 'btn', text: 'Later', onclick: function () { if (!isTest) store.markReminded(items); m.close(); } }));
+    foot.appendChild(U.h('div', { class: 'spacer' }));
+    foot.appendChild(U.h('button', {
+      class: 'btn btn-primary', text: 'Open calendar',
+      onclick: function () { if (!isTest) store.markReminded(items); app.reminderBadge = 0; m.close(); app.go('calendar'); }
+    }));
+    const m = ui.modal({ title: store.reminderHeadline(items, Number((store.settings().reminder || {}).hours) || 48), body: list, footer: foot });
+    if (!isTest) {
+      store.markReminded(items);
+      app.reminderBadge = items.length;
+      app.updateTitle();
+    }
+    return true;
   };
 
   /* ---------- closing the app ---------- */

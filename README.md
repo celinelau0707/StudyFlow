@@ -8,8 +8,9 @@ no internet needed.
 
 ## Open it
 
-Double-click **`Open StudyFlow.bat`** — the app opens in its own small window (Edge or Chrome,
-whichever you have; otherwise your default browser).
+Double-click **`Open StudyFlow.bat`** — it starts a tiny local server (so browsers allow real
+notifications) and opens the app in its own small window (Edge or Chrome, whichever you have;
+otherwise your default browser).
 
 Want it on your desktop or taskbar? Right-click `Open StudyFlow.bat` → *Show more options* →
 *Send to* → *Desktop (create shortcut)*. Then you have one click to open, and closing that window
@@ -88,7 +89,9 @@ StudyFlow is a page in your browser — there is no background service, no tray 
 to startup, and no internet access.
 
 - **Close it** with the *Close StudyFlow* button (bottom of the menu), `Ctrl+W`, or by closing the
-  window the launcher opened. Nothing keeps running once it is closed.
+  window the launcher opened. The app stops; the small local server stays in the background (one
+  idle process) so the next open is instant. Run `Stop StudyFlow server.bat` if you want that
+  process gone too — the next launch restarts it automatically.
 - **It goes quiet while it is open but unused.** With no focus timer running there is no clock
   ticking and no network traffic; with reminders on, it does one light check every five minutes.
   While a timer runs in a hidden or minimised window it only wakes a few times a minute to keep the
@@ -113,8 +116,13 @@ Settings → **Deadline reminders** watches assignments, exams and to-dos with a
 you **48 hours ahead** by default — change it to anything from 1 hour to 30 days.
 
 1. Turn reminders on (they are on by default).
-2. Click **Enable notifications** once and allow them in the browser.
-3. Click **Send test** to see how it looks.
+2. Click **Enable notifications** once and allow them in the browser. The settings row shows the
+   browser's real state (`granted`, `default` or `denied`) — it only says "enabled" when the
+   browser actually holds the permission.
+3. Click **Send test** to see how it looks. If the browser won't grant system notifications (common
+   for pages opened from a local file), the test shows the in-app pop-up instead, and **later
+   reminders use that pop-up automatically** — a window listing the deadlines, plus a `⏰ N` badge in
+   the title bar. No dead ends either way.
 
 When something crosses the window you get one notification listing the items and how long is left,
 for example *"3 deadlines in the next 48 hours — Lab report, due tomorrow 11:59 PM · Calculus
@@ -125,6 +133,32 @@ because they are still work you owe.
 Notifications appear while StudyFlow is open — combine this with the Startup option so it is
 running during the day. Whenever you open the app, the same list also appears as an alert strip at
 the top of **Today**, so nothing is missed even if the browser blocks notifications on a local file.
+
+### Why notifications now work (and the one-time move)
+
+Browsers only allow system notifications for **http(s) pages**, not for ones opened from a local
+file. So `Open StudyFlow.bat` now starts a tiny server on your own computer
+(`http://127.0.0.1:47873`) and opens the app from there — it binds to loopback only, serves just
+this folder, and needs nothing installed. From the browser's point of view it's a normal site, so
+**Enable notifications** gives you real Windows notifications in the bottom-right corner.
+
+That address has its own browser storage, so the first time you use it you need to move your data
+across once (the app shows this on screen too):
+
+1. Open **`Open StudyFlow (local file).bat`** — the old version, which still has your data.
+2. Settings → Your data → **Export backup**.
+3. Open **`Open StudyFlow.bat`** (the new, notification-ready one).
+4. Press **Import backup** on the Today screen (or Settings → Import backup) and pick that file.
+5. In Settings → Deadline reminders, press **Enable notifications** once.
+
+From then on use `Open StudyFlow.bat`; the Windows startup shortcut already points at it. If you
+keep your data in a JSON file, use **Open an existing one…** in Settings → Your data instead of
+export/import — it loads the file and keeps saving to it.
+
+Other launchers:
+
+- **`Stop StudyFlow server.bat`** — stops the background server (the app page keeps working until
+  reloaded).
 
 ## Your data
 
